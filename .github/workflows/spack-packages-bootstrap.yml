@@ -1,0 +1,184 @@
+name: spack-packages bootstrap
+
+on:
+  push:
+    branches: [test/spack-packages-bootstrap]
+  workflow_dispatch:
+
+concurrency:
+  group: bootstrap-${{github.ref}}-${{github.event.pull_request.number || github.run_number}}
+  cancel-in-progress: true
+
+# Default permissions for this workflow are restrictive; individual jobs can overwrite if they need additional access.
+permissions:
+  contents: read
+
+jobs:
+  distros-clingo-sources:
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    strategy:
+      matrix:
+        image: ["fedora:latest", "opensuse/leap:latest"]
+    steps:
+      - name: Setup Fedora
+        if: ${{ matrix.image == 'fedora:latest' }}
+        run: |
+          dnf install -y \
+              bzip2 curl file gcc-c++ gcc gcc-gfortran git gzip \
+              make patch unzip which xz python3 python3-devel tree \
+              cmake bison bison-devel libstdc++-static gawk
+      - name: Setup OpenSUSE
+        if: ${{ matrix.image == 'opensuse/leap:latest' }}
+        run: |
+          # Harden CI by applying the workaround described here: https://www.suse.com/support/kb/doc/?id=000019505
+          zypper update -y || zypper update -y
+          zypper install -y \
+              bzip2 curl file gcc-c++ gcc gcc-fortran tar git gpg2 gzip \
+              make patch unzip which xz python3 python3-devel tree \
+              cmake bison
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+        repository: haampie-llms/spack-packages
+        ref: test/bootstrap-v3
+          fetch-depth: 0
+      - uses: ./.github/actions/checkout-spack
+      - name: Bootstrap clingo
+        run: |
+          source spack-core/share/spack/setup-env.sh
+          spack repo list
+          spack bootstrap disable github-actions-v3
+          spack bootstrap disable github-actions-v2
+          spack bootstrap disable github-actions-v0.6
+          spack external find cmake bison
+          spack repo list
+          spack -d solve zlib
+          tree $(spack bootstrap root)
+
+  clingo-sources:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        runner: ["macos-15", "ubuntu-latest"]
+    steps:
+      - name: Setup macOS
+        if: ${{ matrix.runner != 'ubuntu-latest' }}
+        run: |
+          brew install bison tree
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+        repository: haampie-llms/spack-packages
+        ref: test/bootstrap-v3
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/checkout-spack
+      - name: Bootstrap clingo
+        run: |
+          source spack-core/share/spack/setup-env.sh
+          spack repo list
+          spack bootstrap disable github-actions-v3
+          spack bootstrap disable github-actions-v2
+          spack bootstrap disable github-actions-v0.6
+          export PATH="$(brew --prefix bison)/bin:$(brew --prefix cmake)/bin:$PATH"
+          spack -d solve zlib
+          tree $(spack bootstrap root)
+
+  gnupg-sources:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        runner: [ "macos-15", "ubuntu-latest" ]
+    steps:
+      - name: Setup macOS
+        if: ${{ matrix.runner != 'ubuntu-latest' }}
+        run: brew install tree gawk
+      - name: Remove system executables
+        run: |
+          while [ -n "$(command -v gpg gpg2 patchelf)" ]; do
+            sudo rm $(command -v gpg gpg2 patchelf)
+          done
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+        repository: haampie-llms/spack-packages
+        ref: test/bootstrap-v3
+          fetch-depth: 0
+      - uses: ./.github/actions/checkout-spack
+      - name: Bootstrap GnuPG
+        run: |
+          source spack-core/share/spack/setup-env.sh
+          spack repo list
+          spack solve zlib
+          spack bootstrap disable github-actions-v3
+          spack bootstrap disable github-actions-v2
+          spack bootstrap disable github-actions-v0.6
+          spack -d gpg list
+          tree $(spack bootstrap root)
+
+  windows:
+    runs-on: "windows-latest"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+        repository: haampie-llms/spack-packages
+        ref: test/bootstrap-v3
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      # TODO: Check why this is needed here and not in spack/spack
+      - run: pip install pywin32
+      - uses: ./.github/actions/checkout-spack
+      - name: Setup Windows
+        run: |
+          Remove-Item -Path (Get-Command gpg).Path
+          Remove-Item -Path (Get-Command file).Path
+      - name: Bootstrap clingo
+        run: |
+          ./spack-core/share/spack/setup-env.ps1
+          spack bootstrap disable github-actions-v3
+          spack bootstrap disable github-actions-v2
+          spack bootstrap disable github-actions-v0.6
+          spack external find --not-buildable cmake bison
+          spack -d solve zlib
+          ./spack-core/share/spack/qa/validate_last_exit.ps1
+          tree $(spack bootstrap root)
+      - name: Bootstrap GnuPG
+        run: |
+          ./spack-core/share/spack/setup-env.ps1
+          spack -d gpg list
+          ./spack-core/share/spack/qa/validate_last_exit.ps1
+          tree $(spack bootstrap root)
+
+  bootstrap-dev-rhel8:
+    # Disabled until the developer-tools binaries it reuses have no deprecated dependencies.
+    if: false
+    runs-on: ubuntu-latest
+    container: registry.access.redhat.com/ubi8/ubi
+    steps:
+      - name: Install dependencies
+        run: |
+          dnf install -y \
+              bzip2 curl file gcc-c++ gcc gcc-gfortran git gnupg2 gzip \
+              make patch tcl unzip which xz
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+        repository: haampie-llms/spack-packages
+        ref: test/bootstrap-v3
+          fetch-depth: 0
+      - uses: ./.github/actions/checkout-spack
+        with:
+          fetch-depth: 0
+      - name: Bootstrap Spack development environment
+        run: |
+          source spack-core/share/spack/setup-env.sh
+          spack debug report
+          spack -d bootstrap now --dev
+          source .ci/env
+          spack -d style -b ${SPACK_CHECKOUT_VERSION} -t ruff-format
