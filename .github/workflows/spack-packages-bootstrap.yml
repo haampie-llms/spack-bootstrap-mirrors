@@ -40,8 +40,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-        repository: haampie-llms/spack-packages
-        ref: test/bootstrap-v3
+          repository: haampie-llms/spack-packages
+          ref: test/bootstrap-v3
           fetch-depth: 0
       - uses: ./.github/actions/checkout-spack
       - name: Bootstrap clingo
@@ -69,8 +69,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-        repository: haampie-llms/spack-packages
-        ref: test/bootstrap-v3
+          repository: haampie-llms/spack-packages
+          ref: test/bootstrap-v3
           fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
@@ -104,8 +104,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-        repository: haampie-llms/spack-packages
-        ref: test/bootstrap-v3
+          repository: haampie-llms/spack-packages
+          ref: test/bootstrap-v3
           fetch-depth: 0
       - uses: ./.github/actions/checkout-spack
       - name: Bootstrap GnuPG
@@ -125,8 +125,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-        repository: haampie-llms/spack-packages
-        ref: test/bootstrap-v3
+          repository: haampie-llms/spack-packages
+          ref: test/bootstrap-v3
           fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
@@ -169,8 +169,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-        repository: haampie-llms/spack-packages
-        ref: test/bootstrap-v3
+          repository: haampie-llms/spack-packages
+          ref: test/bootstrap-v3
           fetch-depth: 0
       - uses: ./.github/actions/checkout-spack
         with:
@@ -182,3 +182,33 @@ jobs:
           spack -d bootstrap now --dev
           source .ci/env
           spack -d style -b ${SPACK_CHECKOUT_VERSION} -t ruff-format
+
+  # Only the new binaries, on the oldest glibc they support and its system python.
+  v3-binaries-el8:
+    runs-on: ${{ matrix.runner }}
+    container: rockylinux:8
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - name: Setup Rocky Linux 8
+        run: |
+          dnf install -y bzip2 file gcc gcc-c++ git gzip make patch python3 tar unzip xz
+          dnf remove -y gnupg2 || true
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: haampie-llms/spack-packages
+          ref: test/bootstrap-v3
+      - uses: ./.github/actions/checkout-spack
+      - name: Bootstrap clingo and GnuPG from github-actions-v3
+        run: |
+          . spack-core/share/spack/setup-env.sh
+          python3 --version
+          spack bootstrap disable github-actions-v2
+          spack bootstrap disable github-actions-v0.6
+          spack bootstrap disable spack-install
+          spack -d solve zlib
+          spack -d gpg list
+          spack -b find -lv
