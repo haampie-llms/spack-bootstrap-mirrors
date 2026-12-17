@@ -122,6 +122,8 @@ jobs:
   windows:
     runs-on: "windows-latest"
     steps:
+      # The path of this repository is longer than that of spack-packages
+      - run: git config --global core.longpaths true
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
